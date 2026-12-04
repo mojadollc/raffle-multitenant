@@ -122,7 +122,7 @@ export class AdminService {
     };
   }
 
-  async changeUserRole(targetId: string, role: 'USER' | 'ADMIN', ctx: AuditContext) {
+  async changeUserRole(targetId: string, role: 'USER' | 'ADMIN' | 'ORGANIZER' | 'ORGANIZER_STAFF' | 'FINANCE_ADMIN' | 'COMPLIANCE_ADMIN' | 'SUPER_ADMIN', ctx: AuditContext) {
     const before = await this.prisma.user.findUnique({ where: { id: targetId }, select: { role: true } });
     if (!before) throw new NotFoundException('User not found');
     if (before.role === role) throw new BadRequestException('User already has that role');

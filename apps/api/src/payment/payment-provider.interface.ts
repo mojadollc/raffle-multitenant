@@ -40,3 +40,19 @@ export interface PaymentProvider {
 }
 
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
+
+/**
+ * PaymentBreakdown — economic allocation per order.
+ * Stored on the Order record and returned by GET /payments/:id/breakdown.
+ * Uses integer centavos — never floating-point.
+ */
+export interface PaymentBreakdown {
+  ticketSubtotalCents: number;
+  platformFeeRateBps: number;
+  platformFeeCents: number;
+  gatewayFeeCents: number;
+  refundedCents: number;
+  organizerNetCents: number;
+  grandTotalCents: number;
+  currency: 'PHP';
+}

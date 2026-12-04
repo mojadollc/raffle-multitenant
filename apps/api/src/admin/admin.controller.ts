@@ -24,7 +24,9 @@ import { FirebaseService } from '../common/firebase.service';
 import type { AuditContext } from './audit.service';
 
 class ChangeRoleDto {
-  @ApiProperty({ enum: ['USER', 'ADMIN'] }) @IsIn(['USER', 'ADMIN']) role!: 'USER' | 'ADMIN';
+  @ApiProperty({ enum: ['USER', 'ORGANIZER', 'ORGANIZER_STAFF', 'ADMIN', 'FINANCE_ADMIN', 'COMPLIANCE_ADMIN', 'SUPER_ADMIN'] })
+  @IsIn(['USER', 'ORGANIZER', 'ORGANIZER_STAFF', 'ADMIN', 'FINANCE_ADMIN', 'COMPLIANCE_ADMIN', 'SUPER_ADMIN'])
+  role!: 'USER' | 'ORGANIZER' | 'ORGANIZER_STAFF' | 'ADMIN' | 'FINANCE_ADMIN' | 'COMPLIANCE_ADMIN' | 'SUPER_ADMIN';
 }
 class AdminRefundDto {
   @ApiProperty() @IsString() reason!: string;

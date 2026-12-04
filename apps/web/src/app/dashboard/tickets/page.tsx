@@ -117,9 +117,14 @@ function TicketTable({ tickets }: { tickets: MyTicket[] }) {
                 <td className="px-5 py-4 text-dark-100">{formatDate(t.raffle.drawDate)}</td>
                 <td className="px-5 py-4 text-dark-100">{t.purchasedAt ? formatDate(t.purchasedAt) : '—'}</td>
                 <td className="px-5 py-4">
-                  <Link href={`/raffles/${t.raffle.id}`} className="text-brand-400 hover:text-brand-300 inline-flex items-center gap-1 text-xs">
-                    View <ExternalLink className="w-3 h-3" />
-                  </Link>
+                  <div className="flex items-center gap-3">
+                    <Link href={`/dashboard/tickets/${t.id}`} className="text-brand-400 hover:text-brand-300 inline-flex items-center gap-1 text-xs">
+                      Receipt <ExternalLink className="w-3 h-3" />
+                    </Link>
+                    <Link href={`/raffles/${t.raffle.id}`} className="text-dark-300 hover:text-white inline-flex items-center gap-1 text-xs">
+                      Raffle
+                    </Link>
+                  </div>
                 </td>
               </tr>
             ))}

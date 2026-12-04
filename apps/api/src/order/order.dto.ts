@@ -10,4 +10,6 @@ export class CreateOrderDto {
 export class RefundOrderDto {
   @ApiProperty() @IsString() orderId!: string;
   @ApiPropertyOptional() @IsOptional() @IsString() reason?: string;
+  /** Partial refund amount in cents. Omit for full refund. */
+  @ApiPropertyOptional() @IsOptional() @IsInt() @IsPositive() amountCents?: number;
 }

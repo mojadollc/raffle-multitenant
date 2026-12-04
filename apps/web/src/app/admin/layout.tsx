@@ -4,57 +4,88 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import {
-  LayoutDashboard, Users, ShoppingBag, Car, Megaphone,
-  AlertTriangle, ScrollText, LogOut, Shield, Radio,
-  Settings, Tag, BookOpen, Menu, X, ChevronRight, CalendarDays, Trophy,
+  LayoutDashboard,
+  Building2, ShieldCheck, CheckCircle2, Ban, CreditCard,
+  TrendingUp, Settings2, History, Wallet, ArrowUpCircle, Banknote, RefreshCw,
+  Tag, Clock, Radio, Megaphone, Trophy,
+  FileText, ScrollText, AlertTriangle, RotateCcw, BookOpen,
+  Plug, Settings, Bell, BarChart3,
+  LogOut, ChevronRight, X, Menu, Shield,
 } from 'lucide-react';
 import { Loader2 } from 'lucide-react';
 
 const NAV_GROUPS = [
   {
-    label: 'Core',
+    label: 'Platform Admin',
     items: [
-      { href: '/admin',           icon: LayoutDashboard, label: 'Overview' },
-      { href: '/admin/users',     icon: Users,           label: 'Users' },
-      { href: '/admin/orders',    icon: ShoppingBag,     label: 'Orders' },
+      { href: '/admin', label: 'Overview', icon: LayoutDashboard, exact: true },
     ],
   },
   {
-    label: 'Content',
+    label: 'Organizers',
     items: [
-      { href: '/admin/raffles',   icon: Tag,             label: 'Raffles' },
-      { href: '/admin/vehicles',  icon: Car,             label: 'Vehicles' },
-      { href: '/admin/campaigns', icon: Megaphone,       label: 'Campaigns' },
-      { href: '/admin/events',    icon: CalendarDays,    label: 'Events' },
-      { href: '/admin/winner-stories', icon: Trophy,     label: 'Winner Stories' },
+      { href: '/admin/organizers',                    label: 'All Organizers',       icon: Building2 },
+      { href: '/admin/organizers/pending-verification',label: 'Pending Verification', icon: Clock },
+      { href: '/admin/organizers/approved',           label: 'Approved Organizers',  icon: CheckCircle2 },
+      { href: '/admin/organizers/suspended',          label: 'Suspended Accounts',   icon: Ban },
+      { href: '/admin/organizers/merchants',          label: 'Merchant Accounts',    icon: CreditCard },
     ],
   },
   {
-    label: 'Operations',
+    label: 'Financial Management',
     items: [
-      { href: '/admin/arena',     icon: Radio,           label: 'Draw Arena' },
-      { href: '/admin/fraud',     icon: AlertTriangle,   label: 'Fraud Queue' },
-      { href: '/admin/audit',     icon: ScrollText,      label: 'Audit Log' },
+      { href: '/admin/financial/revenue',      label: 'Platform Revenue',    icon: TrendingUp },
+      { href: '/admin/financial/fee-settings', label: 'Platform Fee Settings',icon: Settings2 },
+      { href: '/admin/financial/transactions', label: 'All Transactions',    icon: History },
+      { href: '/admin/financial/gateway-fees', label: 'Payment Gateway Fees',icon: Wallet },
+      { href: '/admin/financial/balances',     label: 'Organizer Balances',  icon: Wallet },
+      { href: '/admin/financial/settlements',  label: 'Settlement Requests', icon: ArrowUpCircle },
+      { href: '/admin/financial/payouts',      label: 'Payout History',      icon: Banknote },
+      { href: '/admin/financial/reconciliation',label: 'Reconciliation',     icon: RefreshCw },
+    ],
+  },
+  {
+    label: 'Raffle Operations',
+    items: [
+      { href: '/admin/raffles',                label: 'All Raffles',         icon: Tag },
+      { href: '/admin/raffles/pending',        label: 'Pending Approval',    icon: Clock },
+      { href: '/admin/campaigns',              label: 'Active Campaigns',    icon: Megaphone },
+      { href: '/admin/raffles/completed',      label: 'Completed Raffles',   icon: CheckCircle2 },
+      { href: '/admin/arena',                  label: 'Draw Arena',          icon: Radio },
+      { href: '/admin/winner-stories',         label: 'Winner Verification', icon: Trophy },
+    ],
+  },
+  {
+    label: 'Risk & Compliance',
+    items: [
+      { href: '/admin/compliance/documents',  label: 'Compliance Documents', icon: FileText },
+      { href: '/admin/compliance/permits',    label: 'Permit Verification',  icon: ShieldCheck },
+      { href: '/admin/fraud',                 label: 'Fraud Monitoring',     icon: AlertTriangle },
+      { href: '/admin/orders/refunds',        label: 'Refunds & Disputes',   icon: RotateCcw },
+      { href: '/admin/audit',                 label: 'Audit Logs',           icon: ScrollText },
     ],
   },
   {
     label: 'System',
     items: [
-      { href: '/admin/settings',  icon: Settings,        label: 'Settings' },
-      { href: '/admin/help',      icon: BookOpen,        label: 'Knowledge Base' },
+      { href: '/admin/system/providers',      label: 'Payment Providers',    icon: Plug },
+      { href: '/admin/settings',              label: 'System Settings',      icon: Settings },
+      { href: '/admin/system/notifications',  label: 'Notifications',        icon: Bell },
+      { href: '/admin/system/reports',        label: 'Reports',              icon: BarChart3 },
+      { href: '/admin/help',                  label: 'Knowledge Base',       icon: BookOpen },
     ],
   },
 ];
 
-const ALL_NAV = NAV_GROUPS.flatMap((g) => g.items);
+const ALLOWED_ROLES = ['ADMIN', 'SUPER_ADMIN', 'FINANCE_ADMIN', 'COMPLIANCE_ADMIN'];
 
-function isActive(href: string, pathname: string) {
-  return href === '/admin' ? pathname === '/admin' : pathname.startsWith(href);
+function isActive(href: string, pathname: string, exact?: boolean) {
+  return exact ? pathname === href : pathname.startsWith(href);
 }
 
 function Sidebar({ pathname, user, logout, onClose }: {
   pathname: string;
-  user: { name: string; email: string };
+  user: { name: string; email: string; role: string };
   logout: () => void;
   onClose?: () => void;
 }) {
@@ -67,12 +98,12 @@ function Sidebar({ pathname, user, logout, onClose }: {
             <Shield className="w-4 h-4 text-white" />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-white">BYS Admin</p>
+            <p className="text-sm font-semibold text-white">Platform Admin</p>
             <p className="text-xs text-gray-500 truncate">{user.email}</p>
           </div>
         </div>
         {onClose && (
-          <button onClick={onClose} className="text-gray-500 hover:text-white lg:hidden">
+          <button onClick={onClose} className="text-gray-500 hover:text-white lg:hidden ml-2 flex-shrink-0">
             <X className="w-5 h-5" />
           </button>
         )}
@@ -82,14 +113,17 @@ function Sidebar({ pathname, user, logout, onClose }: {
       <nav className="flex-1 px-3 py-4 overflow-y-auto space-y-5">
         {NAV_GROUPS.map((group) => (
           <div key={group.label}>
-            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider px-3 mb-1.5">{group.label}</p>
+            <p className="text-xs font-semibold text-gray-600 uppercase tracking-wider px-3 mb-1.5">
+              {group.label}
+            </p>
             <div className="space-y-0.5">
-              {group.items.map(({ href, icon: Icon, label }) => {
-                const active = isActive(href, pathname);
+              {group.items.map((item) => {
+                const active = isActive(item.href, pathname, 'exact' in item ? item.exact : undefined);
+                const Icon = item.icon;
                 return (
                   <Link
-                    key={href}
-                    href={href}
+                    key={item.href}
+                    href={item.href}
                     onClick={onClose}
                     className={`flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium transition-all group ${
                       active
@@ -98,8 +132,8 @@ function Sidebar({ pathname, user, logout, onClose }: {
                     }`}
                   >
                     <Icon className={`w-4 h-4 flex-shrink-0 ${active ? 'text-white' : 'text-gray-500 group-hover:text-gray-300'}`} />
-                    <span className="flex-1">{label}</span>
-                    {active && <ChevronRight className="w-3.5 h-3.5 text-indigo-300" />}
+                    <span className="flex-1 truncate">{item.label}</span>
+                    {active && <ChevronRight className="w-3.5 h-3.5 text-indigo-300 flex-shrink-0" />}
                   </Link>
                 );
               })}
@@ -108,7 +142,7 @@ function Sidebar({ pathname, user, logout, onClose }: {
         ))}
       </nav>
 
-      {/* User footer */}
+      {/* Footer */}
       <div className="px-3 py-3 border-t border-gray-800 space-y-1">
         <div className="flex items-center gap-3 px-3 py-2">
           <div className="w-7 h-7 rounded-full bg-indigo-700 flex items-center justify-center text-white text-xs font-bold flex-shrink-0">
@@ -116,7 +150,7 @@ function Sidebar({ pathname, user, logout, onClose }: {
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-xs font-medium text-white truncate">{user.name}</p>
-            <p className="text-xs text-gray-500 truncate">{user.email}</p>
+            <p className="text-xs text-gray-500 truncate">{user.role}</p>
           </div>
         </div>
         <button
@@ -137,13 +171,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [mobileOpen, setMobileOpen] = useState(false);
 
   useEffect(() => {
-    if (!loading && (!user || user.role !== 'ADMIN')) router.replace('/dashboard');
+    if (!loading && (!user || !ALLOWED_ROLES.includes(user.role))) {
+      router.replace('/dashboard');
+    }
   }, [user, loading, router]);
 
-  // Close mobile nav on route change
   useEffect(() => { setMobileOpen(false); }, [pathname]);
 
-  if (loading || !user || user.role !== 'ADMIN') {
+  if (loading || !user || !ALLOWED_ROLES.includes(user.role)) {
     return (
       <div className="min-h-screen bg-gray-950 flex items-center justify-center">
         <Loader2 className="w-7 h-7 text-indigo-500 animate-spin" />
@@ -151,12 +186,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
-  const currentPage = ALL_NAV.find((n) => isActive(n.href, pathname))?.label ?? 'Admin';
+  const pageTitle = NAV_GROUPS.flatMap((g) => g.items).find((i) =>
+    isActive(i.href, pathname, 'exact' in i ? (i.exact as boolean) : undefined)
+  )?.label ?? 'Admin';
 
   return (
     <div className="min-h-screen bg-gray-900 flex">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex w-60 flex-shrink-0 flex-col fixed inset-y-0 left-0 z-30">
+      <aside className="hidden lg:flex w-64 flex-shrink-0 flex-col fixed inset-y-0 left-0 z-30">
         <Sidebar pathname={pathname} user={user} logout={logout} />
       </aside>
 
@@ -171,8 +208,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       )}
 
       {/* Main */}
-      <div className="flex-1 lg:ml-60 flex flex-col min-h-screen">
-        {/* Top bar */}
+      <div className="flex-1 lg:ml-64 flex flex-col min-h-screen">
         <header className="sticky top-0 z-20 bg-gray-900/80 backdrop-blur border-b border-gray-800 px-4 lg:px-6 h-14 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <button
@@ -181,17 +217,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-sm font-semibold text-white">{currentPage}</h1>
+            <h1 className="text-sm font-semibold text-white">{pageTitle}</h1>
           </div>
-          <Link
-            href="/"
-            className="text-xs text-gray-500 hover:text-gray-300 transition-colors"
-          >
+          <Link href="/" className="text-xs text-gray-500 hover:text-gray-300 transition-colors">
             ← Back to site
           </Link>
         </header>
 
-        {/* Page content */}
         <main className="flex-1 p-4 lg:p-6 xl:p-8">
           <div className="max-w-7xl mx-auto">
             {children}

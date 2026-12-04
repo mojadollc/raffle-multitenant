@@ -120,6 +120,106 @@ export const adminApi = {
   updateEvent:      (id: string, data: Partial<SiteEvent>) => adminFetch<SiteEvent>(`/admin/events/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteEvent:      (id: string) => adminFetch(`/admin/events/${id}`, { method: 'DELETE' }),
 
+  // ── Organizers ─────────────────────────────────────────────────────────────────────
+
+  listOrganizations: (status?: string) =>
+    adminFetch<AdminOrg[]>(`/admin/organizations${status ? `?status=${status}` : ''}`),
+
+  getOrganization: (id: string) =>
+    adminFetch<AdminOrgDetail>(`/admin/organizations/${id}`),
+
+  suspendOrg: (id: string, reason: string) =>
+    adminFetch(`/admin/organizations/${id}/suspend`, { method: 'POST', body: JSON.stringify({ reason }) }),
+
+  activateOrg: (id: string) =>
+    adminFetch(`/admin/organizations/${id}/activate`, { method: 'POST' }),
+
+  listVerifications: (status?: string) =>
+    adminFetch<AdminVerification[]>(`/admin/organizations/verifications${status ? `?status=${status}` : ''}`),
+
+  reviewVerification: (orgId: string, status: 'APPROVED' | 'REJECTED', reviewNote: string) =>
+    adminFetch(`/admin/organizations/${orgId}/verification/review`, { method: 'POST', body: JSON.stringify({ status, reviewNote }) }),
+
+  listMerchants: (status?: string) =>
+    adminFetch<AdminMerchant[]>(`/admin/merchants${status ? `?status=${status}` : ''}`),
+
+  reviewMerchant: (id: string, status: 'APPROVED' | 'REJECTED', reviewNote: string) =>
+    adminFetch(`/admin/merchants/${id}/review`, { method: 'POST', body: JSON.stringify({ status, reviewNote }) }),
+
+  // ── Financial ─────────────────────────────────────────────────────────────────────
+
+  getPlatformRevenue: (params?: RevenueParams) =>
+    adminFetch<PlatformRevenue>(`/admin/financial/revenue${buildQuery(params)}`),
+
+  getRevenueByOrg: (params?: RevenueParams) =>
+    adminFetch<RevenueByOrg[]>(`/admin/financial/revenue/by-org${buildQuery(params)}`),
+
+  getRevenueByRaffle: (params?: RevenueParams) =>
+    adminFetch<RevenueByRaffle[]>(`/admin/financial/revenue/by-raffle${buildQuery(params)}`),
+
+  getRevenueByProvider: (params?: RevenueParams) =>
+    adminFetch<RevenueByProvider[]>(`/admin/financial/revenue/by-provider${buildQuery(params)}`),
+
+  getAllTransactions: (params?: RevenueParams) =>
+    adminFetch<AdminLedgerEntry[]>(`/admin/financial/transactions${buildQuery(params)}`),
+
+  getOrgBalances: () =>
+    adminFetch<OrgBalance[]>('/admin/financial/balances'),
+
+  getAllSettlements: (status?: string) =>
+    adminFetch<AdminSettlement[]>(`/admin/financial/settlements${status ? `?status=${status}` : ''}`),
+
+  approveSettlement: (id: string) =>
+    adminFetch(`/admin/financial/settlements/${id}/approve`, { method: 'POST' }),
+
+  rejectSettlement: (id: string, reason: string) =>
+    adminFetch(`/admin/financial/settlements/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
+
+  markSettlementPaid: (id: string, providerRef: string) =>
+    adminFetch(`/admin/financial/settlements/${id}/paid`, { method: 'POST', body: JSON.stringify({ providerRef }) }),
+
+  getPayoutHistory: () =>
+    adminFetch<AdminSettlement[]>('/admin/financial/settlements?status=PAID'),
+
+  getReconciliationSummary: () =>
+    adminFetch<ReconciliationSummary>('/reconciliation/summary'),
+
+  runReconciliation: () =>
+    adminFetch<{ checked: number; mismatches: number }>('/reconciliation/run', { method: 'POST' }),
+
+  // ── Platform fee config ───────────────────────────────────────────────────────────
+
+  getFeeConfigs: () =>
+    adminFetch<AdminFeeConfig[]>('/admin/financial/fee-configs'),
+
+  setFeeConfig: (data: SetFeeConfigDto) =>
+    adminFetch<AdminFeeConfig>('/admin/financial/fee-configs', { method: 'POST', body: JSON.stringify(data) }),
+
+  setOrgFeeOverride: (orgId: string, rateBps: number | null) =>
+    adminFetch(`/admin/organizations/${orgId}/fee-override`, { method: 'PATCH', body: JSON.stringify({ rateBps }) }),
+
+  // ── Raffle approval ───────────────────────────────────────────────────────────────
+
+  listPendingRaffles: () =>
+    adminFetch<AdminRaffle[]>('/admin/raffles/pending-approval'),
+
+  approveRaffle: (id: string, note?: string) =>
+    adminFetch(`/admin/raffles/${id}/approve`, { method: 'POST', body: JSON.stringify({ note }) }),
+
+  rejectRaffle: (id: string, note: string) =>
+    adminFetch(`/admin/raffles/${id}/reject`, { method: 'POST', body: JSON.stringify({ note }) }),
+
+  // ── Compliance ────────────────────────────────────────────────────────────────────
+
+  listComplianceReviews: (type?: string, status?: string) =>
+    adminFetch<AdminComplianceReview[]>(`/admin/compliance${buildQuery({ type, status })}`),
+
+  assignComplianceReview: (id: string, userId: string) =>
+    adminFetch(`/admin/compliance/${id}/assign`, { method: 'PATCH', body: JSON.stringify({ userId }) }),
+
+  resolveComplianceReview: (id: string, status: 'APPROVED' | 'REJECTED', reviewNote: string) =>
+    adminFetch(`/admin/compliance/${id}/resolve`, { method: 'PATCH', body: JSON.stringify({ status, reviewNote }) }),
+
   // ── Arena admin ───────────────────────────────────────────────────────────────────
 
   deleteDrawEvent: (id: string) =>
@@ -374,4 +474,212 @@ export interface WinnerStory {
   sortOrder: number;
   createdAt: string;
   updatedAt: string;
+}
+
+// ─── Financial types ───────────────────────────────────────────────────────────────────
+
+export interface RevenueParams {
+  from?: string;   // ISO date
+  to?: string;
+  period?: 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'custom';
+}
+
+export interface PlatformRevenue {
+  grossSalesCents: number;
+  eligibleSalesCents: number;
+  platformRevenueCents: number;
+  gatewayFeesCents: number;
+  organizerProceedsCents: number;
+  settledCents: number;
+  pendingSettlementCents: number;
+  refundedCents: number;
+  failedTransactionsCents: number;
+  transactionCount: number;
+  refundCount: number;
+  failedCount: number;
+}
+
+export interface RevenueByOrg {
+  organizationId: string;
+  organizationName: string;
+  grossCents: number;
+  platformFeeCents: number;
+  netCents: number;
+  orderCount: number;
+}
+
+export interface RevenueByRaffle {
+  raffleId: string;
+  raffleTitle: string;
+  organizationName: string;
+  grossCents: number;
+  platformFeeCents: number;
+  netCents: number;
+  ticketsSold: number;
+}
+
+export interface RevenueByProvider {
+  provider: string;
+  grossCents: number;
+  feesCents: number;
+  transactionCount: number;
+}
+
+export interface AdminLedgerEntry {
+  id: string;
+  type: string;
+  accountCode: string;
+  debit: string;
+  credit: string;
+  amountCents: number;
+  currency: string;
+  description: string;
+  orderId: string | null;
+  organizationId: string | null;
+  organization?: { id: string; name: string } | null;
+  createdAt: string;
+}
+
+export interface OrgBalance {
+  organizationId: string;
+  organizationName: string;
+  pendingCents: number;
+  availableCents: number;
+  currency: string;
+}
+
+export interface AdminSettlement {
+  id: string;
+  organizationId: string;
+  organization?: { id: string; name: string };
+  requestedByUserId: string;
+  amountCents: number;
+  currency: string;
+  status: string;
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  notes: string;
+  reviewNote: string | null;
+  paidAt: string | null;
+  providerRef: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminFeeConfig {
+  id: string;
+  rateBps: number;
+  feeType: string;
+  percentage: string;
+  fixedAmount: string;
+  minFeeCents: number;
+  maxFeeCents: number | null;
+  description: string;
+  isActive: boolean;
+  setByUserId: string;
+  createdAt: string;
+}
+
+export interface SetFeeConfigDto {
+  rateBps: number;
+  feeType?: 'PERCENTAGE' | 'FIXED';
+  minFeeCents?: number;
+  maxFeeCents?: number | null;
+  description?: string;
+  effectiveAt?: string;  // ISO — for audit trail
+}
+
+export interface ReconciliationSummary {
+  period: string;
+  totalChecked: number;
+  matched: number;
+  mismatches: number;
+  missingLedger: number;
+  orphaned: number;
+  duplicateFees: number;
+  lastRunAt: string | null;
+}
+
+// ─── Organizer types ───────────────────────────────────────────────────────────────────
+
+export interface AdminOrg {
+  id: string;
+  name: string;
+  slug: string;
+  contactEmail: string;
+  contactPhone: string | null;
+  status: string;
+  verificationStatus: string;
+  merchantStatus: string;
+  platformFeeRateBps: number | null;
+  createdAt: string;
+  _count?: { raffles: number; members: number };
+}
+
+export interface AdminOrgDetail extends AdminOrg {
+  description: string;
+  address: string;
+  businessRegNumber: string | null;
+  websiteUrl: string | null;
+  members: Array<{ id: string; role: string; user: { id: string; name: string; email: string } }>;
+  merchantAccount: AdminMerchant | null;
+  verificationDocs: AdminVerification | null;
+}
+
+export interface AdminVerification {
+  id: string;
+  organizationId: string;
+  organization?: { id: string; name: string };
+  businessRegDocUrl: string;
+  govIdDocUrl: string;
+  proofOfAddressUrl: string;
+  additionalDocUrls: string[];
+  notes: string;
+  status: string;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  submittedAt: string;
+}
+
+export interface AdminMerchant {
+  id: string;
+  organizationId: string;
+  organization?: { id: string; name: string };
+  bankName: string;
+  accountName: string;
+  accountNumber: string;
+  bankBranch: string;
+  gatewayProvider: string;
+  status: string;
+  reviewNote: string | null;
+  reviewedAt: string | null;
+  createdAt: string;
+}
+
+export interface AdminComplianceReview {
+  id: string;
+  type: string;
+  status: string;
+  organizationId: string | null;
+  organization?: { id: string; name: string } | null;
+  targetType: string;
+  targetId: string;
+  assignedToUserId: string | null;
+  reviewedByUserId: string | null;
+  notes: string;
+  reviewNote: string;
+  reviewedAt: string | null;
+  dueAt: string | null;
+  createdAt: string;
+}
+
+// ─── Helper ───────────────────────────────────────────────────────────────────────────────────
+
+function buildQuery(params?: RevenueParams | Record<string, string | undefined>): string {
+  if (!params) return '';
+  const q = Object.entries(params as Record<string, unknown>)
+    .filter(([, v]) => v !== undefined && v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+  return q.length ? `?${q.join('&')}` : '';
 }

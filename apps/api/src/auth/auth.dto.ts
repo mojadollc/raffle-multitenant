@@ -1,4 +1,4 @@
-import { IsEmail, IsString, MinLength, IsOptional } from 'class-validator';
+import { IsEmail, IsString, MinLength, IsOptional, Length } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class RegisterDto {
@@ -45,4 +45,21 @@ export class FirebaseVerifyPhoneDto {
   @IsString() idToken!: string;
   @ApiProperty({ description: 'E.164 phone number confirmed by Firebase' })
   @IsString() phone!: string;
+}
+
+// ── 2FA DTOs ──────────────────────────────────────────────────────────────────
+
+export class TotpConfirmDto {
+  @ApiProperty({ description: '6-digit TOTP code from authenticator app' })
+  @IsString() @Length(6, 6) token!: string;
+}
+
+export class TotpVerifyDto {
+  @ApiProperty({ description: '6-digit TOTP code or 8-char backup code' })
+  @IsString() @Length(6, 8) token!: string;
+}
+
+export class TotpDisableDto {
+  @ApiProperty({ description: 'Current TOTP code to confirm identity before disabling' })
+  @IsString() @Length(6, 8) token!: string;
 }

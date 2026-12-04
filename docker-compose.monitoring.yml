@@ -1,5 +1,3 @@
-version: '3.9'
-
 # Monitoring stack — run alongside docker-compose.prod.yml
 # Usage: docker compose -f docker-compose.prod.yml -f docker-compose.monitoring.yml up -d
 
@@ -9,15 +7,18 @@ services:
     restart: unless-stopped
     volumes:
       - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/monitoring/rules:/etc/prometheus/rules:ro
       - prometheus_data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--storage.tsdb.path=/prometheus'
       - '--storage.tsdb.retention.time=30d'
       - '--web.enable-lifecycle'
-    networks: [internal]
+    networks:
+      bys_net:
+        ipv4_address: 172.20.0.30
     ports:
-      - '127.0.0.1:9090:9090'  # localhost only
+      - '127.0.0.1:9090:9090'
 
   grafana:
     image: grafana/grafana:11.1.0
@@ -25,16 +26,33 @@ services:
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-changeme}
       GF_USERS_ALLOW_SIGN_UP: 'false'
-      GF_SERVER_ROOT_URL: https://bys.com/grafana
+      GF_SERVER_ROOT_URL: https://bys.beegoo.app/grafana
       GF_SERVER_SERVE_FROM_SUB_PATH: 'true'
     volumes:
       - grafana_data:/var/lib/grafana
       - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
-    networks: [internal]
+    networks:
+      bys_net:
+        ipv4_address: 172.20.0.31
     ports:
-      - '127.0.0.1:3003:3000'  # localhost only
+      - '127.0.0.1:3003:3000'
     depends_on:
       - prometheus
+
+  alertmanager:
+    image: prom/alertmanager:v0.27.0
+    restart: unless-stopped
+    volumes:
+      - ./infra/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager_data:/alertmanager
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+      - '--storage.path=/alertmanager'
+    networks:
+      bys_net:
+        ipv4_address: 172.20.0.32
+    ports:
+      - '127.0.0.1:9093:9093'
 
   node-exporter:
     image: prom/node-exporter:v1.8.1
@@ -48,14 +66,18 @@ services:
       - '--path.rootfs=/rootfs'
       - '--path.sysfs=/host/sys'
       - '--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)'
-    networks: [internal]
+    networks:
+      bys_net:
+        ipv4_address: 172.20.0.33
 
   postgres-exporter:
     image: prometheuscommunity/postgres-exporter:v0.15.0
     restart: unless-stopped
     environment:
       DATA_SOURCE_NAME: postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}?sslmode=disable
-    networks: [internal]
+    networks:
+      bys_net:
+        ipv4_address: 172.20.0.34
     depends_on:
       - postgres
 
@@ -65,15 +87,18 @@ services:
     environment:
       REDIS_ADDR: redis://redis:6379
       REDIS_PASSWORD: ${REDIS_PASSWORD}
-    networks: [internal]
+    networks:
+      bys_net:
+        ipv4_address: 172.20.0.35
     depends_on:
       - redis
 
 networks:
-  internal:
+  bys_net:
     external: true
-    name: bys-raffle_internal
+    name: bys-buildyoursuccess-whitelabel_bys_net
 
 volumes:
   prometheus_data:
   grafana_data:
+  alertmanager_data:

@@ -8,6 +8,11 @@ global:
 rule_files:
   - /etc/prometheus/rules/*.yml
 
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
   - job_name: prometheus
     static_configs:
@@ -29,8 +34,4 @@ scrape_configs:
     metrics_path: /api/metrics
     static_configs:
       - targets: ['api:3001']
-    scrape_interval: 30s
-
-  - job_name: nginx
-    static_configs:
-      - targets: ['nginx:9113']
+    scrape_interval: 15s

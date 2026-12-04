@@ -26,7 +26,12 @@ enum TicketStatus {
 
 enum UserRole {
   USER
+  ORGANIZER
+  ORGANIZER_STAFF
   ADMIN
+  FINANCE_ADMIN
+  COMPLIANCE_ADMIN
+  SUPER_ADMIN
 }
 
 enum NotificationType {
@@ -78,6 +83,28 @@ enum AuditAction {
   DRAW_RESULT_PUBLISHED
   DRAW_WINNER_VERIFIED
   DRAW_CLAIM_SUBMITTED
+  // Organization actions
+  ORG_CREATED
+  ORG_UPDATED
+  ORG_SUSPENDED
+  ORG_ACTIVATED
+  ORG_MEMBER_ADDED
+  ORG_MEMBER_REMOVED
+  ORG_MEMBER_ROLE_CHANGED
+  MERCHANT_SUBMITTED
+  MERCHANT_APPROVED
+  MERCHANT_REJECTED
+  VERIFICATION_SUBMITTED
+  VERIFICATION_APPROVED
+  VERIFICATION_REJECTED
+  RAFFLE_SUBMITTED_FOR_APPROVAL
+  RAFFLE_APPROVED
+  RAFFLE_REJECTED
+  SETTLEMENT_REQUESTED
+  SETTLEMENT_APPROVED
+  SETTLEMENT_REJECTED
+  SETTLEMENT_PAID
+  FEE_CONFIG_UPDATED
 }
 
 enum DrawEventStatus {
@@ -124,6 +151,410 @@ enum FraudFlagStatus {
   DISMISSED
 }
 
+// ─── Organization ────────────────────────────────────────────────────────────
+
+enum OrgStatus {
+  PENDING      // registered, not yet verified
+  ACTIVE       // verified, can run live paid raffles
+  SUSPENDED    // temporarily disabled by admin
+  CANCELLED    // permanently closed
+}
+
+enum OrgMemberRole {
+  OWNER        // the organizer who registered the org
+  ADMIN        // org-level admin (can manage raffles, team)
+  STAFF        // limited ops access
+  FINANCE      // view finances and request settlements
+  VIEWER       // read-only
+}
+
+enum VerificationStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum MerchantStatus {
+  NOT_SUBMITTED
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum LedgerEntryType {
+  TICKET_SALE_GROSS      // full ticket price paid by customer
+  GATEWAY_FEE_DEBIT      // payment gateway cost (e.g. HitPay 3.4% + ₱15)
+  PLATFORM_FEE_DEBIT     // Payroo 1% platform fee
+  ORGANIZER_CREDIT       // net proceeds credited to organizer
+  REFUND_DEBIT           // refund reversal against organizer credit
+  PLATFORM_FEE_REVERSAL  // platform fee reversed on refund
+  GATEWAY_FEE_REVERSAL   // gateway fee reversed on refund
+  SETTLEMENT_DEBIT       // payout deducted from organizer balance
+}
+
+enum SettlementStatus {
+  REQUESTED
+  PENDING
+  UNDER_REVIEW
+  APPROVED
+  PROCESSING
+  REJECTED
+  PAID
+  FAILED
+  CANCELLED
+}
+
+enum FeeType {
+  PERCENTAGE
+  FIXED
+}
+
+enum LedgerStatus {
+  PENDING
+  POSTED
+  REVERSED
+}
+
+// Alias kept for spec compatibility — maps to OrgStatus values
+enum OrganizationStatus {
+  REGISTERED
+  PENDING_VERIFICATION
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  SUSPENDED
+}
+
+model Organization {
+  id                 String             @id @default(uuid())
+  name               String
+  slug               String             @unique  // used in URLs: payroo.app/org/slug
+  description        String             @default("")
+  logoUrl            String?
+  websiteUrl         String?
+  contactEmail       String
+  contactPhone       String?
+  businessRegNumber  String?            // for compliance
+  address            String             @default("")
+  country            String             @default("PH")
+  status             OrgStatus          @default(PENDING)
+  verificationStatus VerificationStatus @default(NOT_SUBMITTED)
+  merchantStatus     MerchantStatus     @default(NOT_SUBMITTED)
+  // Branding (white-label)
+  primaryColor       String             @default("#6366f1")
+  accentColor        String             @default("#8b5cf6")
+  customDomain       String?            @unique
+  // Platform fee override (null = use global PlatformFeeConfig)
+  platformFeeRateBps Int?               // basis points, e.g. 100 = 1%. null = use global
+  // Relations
+  members            OrgMember[]
+  raffles            Raffle[]
+  orders             Order[]
+  merchantAccount    MerchantAccount?
+  verificationDocs   OrgVerification?
+  ledgerEntries      LedgerEntry[]
+  settlements        Settlement[]
+  wallet             WalletAccount?
+  feeTransactions    PlatformFeeTransaction[]
+  documents          OrganizationDocument[]
+  complianceReviews  ComplianceReview[]
+  kycDocuments       KycDocument[]
+  rafflePermits      RafflePermit[]
+  dataRetentionPolicy DataRetentionPolicy?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  @@index([status])
+  @@index([slug])
+  @@index([contactEmail])
+  @@map("organizations")
+}
+
+model OrgMember {
+  id             String        @id @default(uuid())
+  organizationId String
+  userId         String
+  role           OrgMemberRole @default(STAFF)
+  invitedByUserId String?
+  joinedAt       DateTime      @default(now())
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("org_members")
+}
+
+model MerchantAccount {
+  id                String         @id @default(uuid())
+  organizationId    String         @unique
+  bankName          String
+  accountName       String
+  accountNumber     String
+  bankBranch        String         @default("")
+  swiftCode         String         @default("")
+  // Payment gateway credentials (encrypted at rest in production)
+  gatewayProvider   String         @default("hitpay")  // hitpay | stripe | paymongo
+  gatewayAccountId  String         @default("")
+  status            MerchantStatus @default(PENDING)
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  reviewNote        String?
+  organization      Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  @@map("merchant_accounts")
+}
+
+model OrgVerification {
+  id                  String             @id @default(uuid())
+  organizationId      String             @unique
+  // Submitted documents (R2 URLs)
+  businessRegDocUrl   String             @default("")
+  govIdDocUrl         String             @default("")
+  proofOfAddressUrl   String             @default("")
+  additionalDocUrls   String[]           @default([])
+  notes               String             @default("")
+  status              VerificationStatus @default(PENDING)
+  reviewedByUserId    String?
+  reviewedAt          DateTime?
+  reviewNote          String?
+  organization        Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  submittedAt         DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  @@map("org_verifications")
+}
+
+// ─── Platform Fee Configuration ───────────────────────────────────────────────
+
+model PlatformFeeConfig {
+  id            String   @id @default(uuid())
+  rateBps       Int      // basis points: 100 = 1%, 50 = 0.5%
+  feeType       FeeType  @default(PERCENTAGE)
+  percentage    Decimal  @default(1)  @db.Decimal(7, 4)
+  fixedAmount   Decimal  @default(0)  @db.Decimal(18, 2)
+  minFeeCents   Int      @default(0)
+  maxFeeCents   Int?
+  description   String   @default("")
+  isActive      Boolean  @default(true)
+  setByUserId   String
+  orders        Order[]
+  createdAt     DateTime @default(now())
+
+  @@index([isActive])
+  @@map("platform_fee_configs")
+}
+
+// ─── Financial Ledger (double-entry) ─────────────────────────────────────────
+
+model LedgerTransaction {
+  id          String        @id @default(uuid())
+  reference   String        @unique
+  type        String        // e.g. TICKET_SALE, REFUND, SETTLEMENT
+  status      LedgerStatus  @default(PENDING)
+  description String        @default("")
+  entries     LedgerEntry[]
+  createdAt   DateTime      @default(now())
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("ledger_transactions")
+}
+
+model LedgerEntry {
+  id              String             @id @default(uuid())
+  transactionId   String?            // null = legacy entry without header
+  organizationId  String?            // null = platform-level entry
+  orderId         String?            // linked order
+  settlementId    String?            // linked settlement
+  type            LedgerEntryType
+  accountCode     String             @default("")  // e.g. "ORGANIZER_PAYABLE", "PLATFORM_REVENUE"
+  debit           Decimal            @default(0)  @db.Decimal(18, 2)
+  credit          Decimal            @default(0)  @db.Decimal(18, 2)
+  amountCents     Int                // kept for backward compat; always positive
+  currency        String             @default("PHP")
+  description     String             @default("")
+  referenceId     String?            // external reference (provider txn id, etc.)
+  transaction     LedgerTransaction? @relation(fields: [transactionId], references: [id])
+  organization    Organization?      @relation(fields: [organizationId], references: [id])
+  settlementItems SettlementItem[]
+  createdAt       DateTime           @default(now())
+
+  @@index([transactionId])
+  @@index([organizationId])
+  @@index([orderId])
+  @@index([type])
+  @@index([createdAt])
+  @@map("ledger_entries")
+}
+
+// ─── Settlement ───────────────────────────────────────────────────────────────
+
+model Settlement {
+  id               String           @id @default(uuid())
+  organizationId   String
+  requestedByUserId String
+  amountCents      Int              // amount organizer is requesting
+  currency         String           @default("PHP")
+  status           SettlementStatus @default(PENDING)
+  bankName         String
+  accountName      String
+  accountNumber    String
+  notes            String           @default("")
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  reviewNote       String?
+  paidAt           DateTime?
+  providerRef      String?          // bank transfer / payout reference
+  organization     Organization     @relation(fields: [organizationId], references: [id])
+  items            SettlementItem[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
+  @@map("settlements")
+}
+
+model SettlementItem {
+  id            String      @id @default(uuid())
+  settlementId  String
+  ledgerEntryId String
+  amountCents   Int
+  settlement    Settlement  @relation(fields: [settlementId], references: [id])
+  ledgerEntry   LedgerEntry @relation(fields: [ledgerEntryId], references: [id])
+  createdAt     DateTime    @default(now())
+
+  @@index([settlementId])
+  @@index([ledgerEntryId])
+  @@map("settlement_items")
+}
+
+// ─── Wallet ───────────────────────────────────────────────────────────────────
+
+model WalletAccount {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  currency       String       @default("PHP")
+  // Computed balances (derived from ledger — never mutated directly)
+  pendingCents   Int          @default(0)  // reserved, not yet posted
+  availableCents Int          @default(0)  // posted, withdrawable
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  updatedAt      DateTime     @updatedAt
+
+  @@map("wallet_accounts")
+}
+
+// ─── Platform Fee Transaction ─────────────────────────────────────────────────
+
+model PlatformFeeTransaction {
+  id              String       @id @default(uuid())
+  orderId         String       @unique
+  organizationId  String
+  eligibleAmount  Decimal      @db.Decimal(18, 2)  // ticket price used for fee calc
+  feeRate         Decimal      @db.Decimal(7, 4)   // rate applied (snapshot)
+  feeAmount       Decimal      @db.Decimal(18, 2)  // actual fee charged
+  currency        String       @default("PHP")
+  status          String       @default("POSTED")  // POSTED | REVERSED
+  order           Order        @relation(fields: [orderId], references: [id])
+  organization    Organization @relation(fields: [organizationId], references: [id])
+  createdAt       DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([status])
+  @@map("platform_fee_transactions")
+}
+
+// ─── Organization Document ────────────────────────────────────────────────────
+
+model OrganizationDocument {
+  id             String       @id @default(uuid())
+  organizationId String
+  type           String       // e.g. BUSINESS_REG, GOV_ID, PROOF_OF_ADDRESS, OTHER
+  label          String       @default("")
+  fileUrl        String       // R2 / S3 URL
+  uploadedByUserId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+
+  @@index([organizationId])
+  @@index([type])
+  @@map("organization_documents")
+}
+
+// ─── Payment Reconciliation ───────────────────────────────────────────────────
+
+enum ReconciliationStatus {
+  MATCHED
+  MISMATCH
+  MISSING_LEDGER
+  ORPHANED
+  DUPLICATE_FEE
+}
+
+model PaymentReconciliation {
+  id              String                @id @default(uuid())
+  orderId         String                @unique
+  status          ReconciliationStatus
+  providerAmount  Int                   // amount reported by gateway (cents)
+  ledgerAmount    Int                   // amount in our ledger (cents)
+  discrepancyCents Int                  @default(0)
+  notes           String                @default("")
+  resolvedAt      DateTime?
+  resolvedByUserId String?
+  order           Order                 @relation(fields: [orderId], references: [id])
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([status])
+  @@index([createdAt])
+  @@map("payment_reconciliations")
+}
+
+// ─── Compliance Review ────────────────────────────────────────────────────────
+
+enum ComplianceReviewType {
+  ORGANIZATION_VERIFICATION
+  RAFFLE_APPROVAL
+  MERCHANT_REVIEW
+  SETTLEMENT_REVIEW
+}
+
+enum ComplianceReviewStatus {
+  PENDING
+  IN_PROGRESS
+  APPROVED
+  REJECTED
+  ESCALATED
+}
+
+model ComplianceReview {
+  id              String                 @id @default(uuid())
+  type            ComplianceReviewType
+  status          ComplianceReviewStatus @default(PENDING)
+  organizationId  String?
+  targetType      String                 // "Organization" | "Raffle" | "MerchantAccount" | "Settlement"
+  targetId        String
+  assignedToUserId String?
+  reviewedByUserId String?
+  notes           String                 @default("")
+  reviewNote      String                 @default("")
+  reviewedAt      DateTime?
+  dueAt           DateTime?
+  organization    Organization?          @relation(fields: [organizationId], references: [id])
+  createdAt       DateTime               @default(now())
+  updatedAt       DateTime               @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([type])
+  @@index([targetType, targetId])
+  @@map("compliance_reviews")
+}
+
 // ─── User ─────────────────────────────────────────────────────────────────────
 
 model User {
@@ -151,6 +582,8 @@ model User {
   pushSubscriptions PushSubscription[]
   auditLogs        AuditLog[]     @relation("AdminAuditLogs")
   refreshTokens    RefreshToken[]
+  orgMemberships   OrgMember[]
+  totpSecret       TotpSecret?
   createdAt        DateTime  @default(now())
   updatedAt        DateTime  @updatedAt
 
@@ -193,28 +626,43 @@ model PasswordReset {
 
 // ─── Raffle ───────────────────────────────────────────────────────────────────
 
+enum RaffleApprovalStatus {
+  NOT_REQUIRED   // platform-owned raffle (legacy / admin-created)
+  PENDING        // organizer submitted for review
+  APPROVED       // compliance approved, can go ACTIVE
+  REJECTED       // compliance rejected
+}
+
 model Raffle {
-  id               String       @id @default(uuid())
+  id               String               @id @default(uuid())
   title            String
   description      String
   prizeDescription String
-  ticketPrice      Decimal      @db.Decimal(10, 2)
+  ticketPrice      Decimal              @db.Decimal(10, 2)
   maxTickets       Int
-  soldTickets      Int          @default(0)
-  status           RaffleStatus @default(DRAFT)
+  soldTickets      Int                  @default(0)
+  status           RaffleStatus         @default(DRAFT)
+  approvalStatus   RaffleApprovalStatus @default(NOT_REQUIRED)
+  approvalNote     String               @default("")
   drawDate         DateTime
-  mechanics        Json         @default("[]")
-  prizes           Json         @default("[]")
-  imageUrl         String       @default("")
+  mechanics        Json                 @default("[]")
+  prizes           Json                 @default("[]")
+  imageUrl         String               @default("")
+  // Multi-tenant ownership — null = platform-owned (backward compatible)
+  organizationId   String?
+  organization     Organization?        @relation(fields: [organizationId], references: [id])
   tickets          Ticket[]
   slotReservations SlotReservation[]
   orders           Order[]
   vehicles         Vehicle[]
   draw             Draw?
   drawEvent        DrawEvent?
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @updatedAt
+  rafflePermits    RafflePermit[]
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
 
+  @@index([organizationId])
+  @@index([status])
   @@map("raffles")
 }
 
@@ -449,29 +897,47 @@ model SlotReservation {
 
 // ─── Order ───────────────────────────────────────────────────────────────────
 
+enum TicketType {
+  PAID        // normal customer purchase — fee applies
+  FREE_PROMO  // promotional free ticket — no fee
+  ADMIN_TEST  // admin-created test ticket — no fee
+}
+
 model Order {
-  id              String      @id @default(uuid())
-  userId          String
-  raffleId        String
-  slotNumber      Int
-  amountCents     Int         // ticket price in cents
-  feePercent      Decimal?    @db.Decimal(5, 4) // payment provider fee rate
-  feeCents        Int         @default(0)       // payment provider fee in cents
-  currency        String      @default("PHP")
-  status          OrderStatus @default(PENDING)
-  idempotencyKey  String      @unique  // prevents duplicate orders
-  providerOrderId String?     // mock/real provider reference
-  paidAt          DateTime?
-  cancelledAt     DateTime?
-  user            User        @relation(fields: [userId], references: [id])
-  raffle          Raffle      @relation(fields: [raffleId], references: [id])
-  paymentAttempts PaymentAttempt[]
-  refunds         Refund[]
-  createdAt       DateTime    @default(now())
-  updatedAt       DateTime    @updatedAt
+  id                  String             @id @default(uuid())
+  userId              String
+  raffleId            String
+  slotNumber          Int
+  amountCents         Int                // ticket price in cents
+  feePercent          Decimal?           @db.Decimal(5, 4)
+  feeCents            Int                @default(0)
+  platformFeeCents    Int                @default(0)
+  organizerNetCents   Int                @default(0)
+  currency            String             @default("PHP")
+  status              OrderStatus        @default(PENDING)
+  idempotencyKey      String             @unique
+  providerOrderId     String?
+  paidAt              DateTime?
+  cancelledAt         DateTime?
+  // Fee config snapshot — records which fee config was active at purchase time
+  feeConfigId         String?
+  ticketType          TicketType         @default(PAID)  // PAID | FREE_PROMO | ADMIN_TEST
+  organizationId      String?
+  user                User               @relation(fields: [userId], references: [id])
+  raffle              Raffle             @relation(fields: [raffleId], references: [id])
+  organization        Organization?      @relation(fields: [organizationId], references: [id])
+  feeConfig           PlatformFeeConfig? @relation(fields: [feeConfigId], references: [id])
+  paymentAttempts     PaymentAttempt[]
+  refunds             Refund[]
+  feeTransaction      PlatformFeeTransaction?
+  reconciliation      PaymentReconciliation?
+  disputes            DisputeCase[]
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
 
   @@index([userId])
   @@index([raffleId])
+  @@index([organizationId])
   @@index([status])
   @@map("orders")
 }
@@ -492,16 +958,26 @@ model PaymentAttempt {
   @@map("payment_attempts")
 }
 
+enum RefundType {
+  FULL
+  PARTIAL
+}
+
 model Refund {
-  id            String       @id @default(uuid())
-  orderId       String
-  amountCents   Int
-  reason        String
-  status        RefundStatus @default(PENDING)
-  providerRef   String?
-  processedAt   DateTime?
-  order         Order        @relation(fields: [orderId], references: [id])
-  createdAt     DateTime     @default(now())
+  id                  String       @id @default(uuid())
+  orderId             String
+  amountCents         Int          // amount refunded to customer
+  refundType          RefundType   @default(FULL)
+  reason              String
+  status              RefundStatus @default(PENDING)
+  providerRef         String?
+  processedAt         DateTime?
+  // Fee reversal snapshot — recorded at time of refund
+  originalFeeCents    Int          @default(0)  // platform fee on original order
+  feeReversalCents    Int          @default(0)  // platform fee reversed on this refund
+  gatewayReversalCents Int         @default(0)  // gateway fee reversed (per provider policy)
+  order               Order        @relation(fields: [orderId], references: [id])
+  createdAt           DateTime     @default(now())
 
   @@index([orderId])
   @@map("refunds")
@@ -659,6 +1135,132 @@ model WinnerStory {
 
   @@index([isPublished])
   @@map("winner_stories")
+}
+
+// ─── Webhook Event Store ─────────────────────────────────────────────────────
+// PostgreSQL-backed audit log and idempotency store for all payment webhooks.
+// Redis is NOT used for financial state — this is the authoritative record.
+
+model WebhookEvent {
+  id          String    @id @default(uuid())
+  providerRef String    @unique  // gateway transaction/payment ID — idempotency key
+  provider    String              // hitpay | stripe | paymongo | mock
+  event       String              // e.g. payment.completed, charge.succeeded
+  payload     Json                // raw webhook body
+  status      String    @default("RECEIVED")  // RECEIVED | PROCESSED | FAILED
+  error       String?             // error message if FAILED
+  processedAt DateTime?
+  failedAt    DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([status])
+  @@index([provider])
+  @@index([createdAt])
+  @@map("webhook_events")
+}
+
+// ─── Phase 10 — Security & Compliance Models ─────────────────────────────────────────────────────
+
+// TOTP 2FA secret — encrypted at rest via EncryptionService
+model TotpSecret {
+  id               String   @id @default(uuid())
+  userId           String   @unique
+  encryptedSecret  String   // AES-256-GCM encrypted TOTP secret
+  backupCodesHash  String   // JSON array of SHA-256 hashed backup codes
+  isVerified       Boolean  @default(false)
+  user             User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@map("totp_secrets")
+}
+
+// KYC document submitted by organizer
+model KycDocument {
+  id               String       @id @default(uuid())
+  organizationId   String
+  uploadedByUserId String
+  docType          String       // GOVERNMENT_ID | BUSINESS_REGISTRATION | PROOF_OF_ADDRESS | TAX_IDENTIFICATION | BANK_STATEMENT | BENEFICIAL_OWNER_ID | OTHER
+  fileUrl          String
+  status           String       @default("PENDING")  // PENDING | UNDER_REVIEW | APPROVED | REJECTED | EXPIRED
+  expiresAt        DateTime?
+  notes            String       @default("")
+  reviewedByUserId String?
+  reviewedAt       DateTime?
+  reviewNote       String?
+  organization     Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  @@index([organizationId])
+  @@index([status])
+  @@index([docType])
+  @@map("kyc_documents")
+}
+
+// Raffle permit — required before a raffle can go ACTIVE
+model RafflePermit {
+  id                String       @id @default(uuid())
+  raffleId          String
+  organizationId    String
+  permitNumber      String
+  issuingAuthority  String       // e.g. PCSO, LGU Manila
+  issuedAt          DateTime
+  expiresAt         DateTime
+  documentUrl       String
+  notes             String       @default("")
+  status            String       @default("PENDING")  // PENDING | APPROVED | REJECTED | EXPIRED
+  submittedByUserId String
+  reviewedByUserId  String?
+  reviewedAt        DateTime?
+  reviewNote        String?
+  raffle            Raffle       @relation(fields: [raffleId], references: [id])
+  organization      Organization @relation(fields: [organizationId], references: [id])
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@index([raffleId])
+  @@index([organizationId])
+  @@index([status])
+  @@map("raffle_permits")
+}
+
+// Dispute case — customer refund/chargeback dispute
+model DisputeCase {
+  id               String    @id @default(uuid())
+  orderId          String
+  userId           String
+  reason           String    // DisputeReason enum values
+  description      String
+  evidenceUrls     String[]  @default([])
+  status           String    @default("OPEN")  // OPEN | UNDER_REVIEW | AWAITING_EVIDENCE | RESOLVED_REFUND | RESOLVED_NO_REFUND | ESCALATED | CLOSED
+  amountCents      Int
+  refundAmountCents Int?
+  reviewNote       String?
+  resolvedByUserId String?
+  resolvedAt       DateTime?
+  escalatedAt      DateTime?
+  order            Order     @relation(fields: [orderId], references: [id])
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([orderId])
+  @@index([userId])
+  @@index([status])
+  @@map("dispute_cases")
+}
+
+// Data retention policy per organization
+model DataRetentionPolicy {
+  id             String       @id @default(uuid())
+  organizationId String       @unique
+  retentionDays  Int          @default(2555)  // 7 years default
+  setByUserId    String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@map("data_retention_policies")
 }
 
 // ─── Push Subscriptions ─────────────────────────────────────────────────────

@@ -5,10 +5,14 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
+import { TotpService } from './totp.service';
 import { FirebaseService } from '../common/firebase.service';
+import { EncryptionService } from '../common/encryption.service';
+import { PrismaModule } from '../common/prisma.module';
 
 @Module({
   imports: [
+    PrismaModule,
     PassportModule.register({ defaultStrategy: 'jwt' }),
     JwtModule.registerAsync({
       imports: [ConfigModule],
@@ -20,7 +24,7 @@ import { FirebaseService } from '../common/firebase.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, FirebaseService],
-  exports: [JwtModule, PassportModule, AuthService, FirebaseService],
+  providers: [AuthService, JwtStrategy, FirebaseService, TotpService, EncryptionService],
+  exports: [JwtModule, PassportModule, AuthService, FirebaseService, TotpService, EncryptionService],
 })
 export class AuthModule {}

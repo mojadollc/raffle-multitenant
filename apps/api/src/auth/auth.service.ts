@@ -19,6 +19,9 @@ const SAFE_USER = {
   phone: true, avatarUrl: true, isEmailVerified: true,
   isTwoFactorEnabled: true, referralCode: true, rewardPoints: true,
   createdAt: true, updatedAt: true,
+  orgMemberships: {
+    select: { organizationId: true, role: true },
+  },
 } as const;
 
 @Injectable()
@@ -207,6 +210,7 @@ export class AuthService {
 
   private async generateTokens(userId: string, email: string, role: string) {
     const secret = this.config.get<string>('JWT_SECRET', 'bys-dev-secret-change-in-prod');
+    // role is embedded in JWT so guards can check it without a DB hit
     const accessToken = this.jwt.sign(
       { sub: userId, email, role },
       { secret, expiresIn: '15m' },

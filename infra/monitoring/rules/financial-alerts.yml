@@ -1,0 +1,129 @@
+groups:
+  - name: bys_financial_alerts
+    interval: 60s
+    rules:
+
+      # 1. Payment received but order not confirmed
+      - alert: PaymentUnconfirmed
+        expr: increase(bys_alerts_fired_total{type="PAYMENT_UNCONFIRMED"}[5m]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          team: finance
+        annotations:
+          summary: "Payment received but order not confirmed"
+          description: "{{ $value }} unconfirmed payment(s) detected in the last 5 minutes."
+
+      # 2. Duplicate webhook
+      - alert: DuplicateWebhook
+        expr: increase(bys_duplicate_webhooks_total[5m]) > 3
+        for: 0m
+        labels:
+          severity: warning
+          team: engineering
+        annotations:
+          summary: "High duplicate webhook rate"
+          description: "{{ $value }} duplicate webhooks from provider {{ $labels.provider }} in 5 minutes."
+
+      # 3. Fee calculation failure
+      - alert: FeeCalculationFailure
+        expr: increase(bys_fee_calculation_failures_total[5m]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          team: finance
+        annotations:
+          summary: "Platform fee calculation failure"
+          description: "{{ $value }} fee calculation failure(s) in the last 5 minutes."
+
+      # 4. Unbalanced ledger transaction
+      - alert: LedgerImbalance
+        expr: increase(bys_ledger_imbalances_total[1h]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          team: finance
+        annotations:
+          summary: "Unbalanced ledger transaction detected"
+          description: "{{ $value }} ledger imbalance(s) detected. Immediate investigation required."
+
+      # 5. Gateway reconciliation mismatch
+      - alert: ReconciliationMismatch
+        expr: increase(bys_reconciliation_mismatches_total[1h]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          team: finance
+        annotations:
+          summary: "Gateway reconciliation mismatch"
+          description: "{{ $value }} reconciliation mismatch(es) for provider {{ $labels.provider }}."
+
+      # 6. Settlement failure
+      - alert: SettlementFailure
+        expr: increase(bys_alerts_fired_total{type="SETTLEMENT_FAILURE"}[1h]) > 0
+        for: 0m
+        labels:
+          severity: critical
+          team: finance
+        annotations:
+          summary: "Settlement payout failed"
+          description: "{{ $value }} settlement failure(s) in the last hour."
+
+      # 7. Suspicious organizer activity
+      - alert: SuspiciousOrganizerActivity
+        expr: increase(bys_alerts_fired_total{type="SUSPICIOUS_ORGANIZER"}[1h]) > 0
+        for: 0m
+        labels:
+          severity: warning
+          team: compliance
+        annotations:
+          summary: "Suspicious organizer activity detected"
+          description: "{{ $value }} suspicious organizer event(s) in the last hour."
+
+  - name: bys_infrastructure_alerts
+    interval: 60s
+    rules:
+
+      # High pending order count (possible payment processing issue)
+      - alert: HighPendingOrders
+        expr: bys_pending_orders > 50
+        for: 10m
+        labels:
+          severity: warning
+          team: engineering
+        annotations:
+          summary: "High number of pending orders"
+          description: "{{ $value }} orders stuck in PENDING status for >10 minutes."
+
+      # Background job failures
+      - alert: JobFailureRate
+        expr: rate(bys_jobs_processed_total{status="failed"}[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+          team: engineering
+        annotations:
+          summary: "High background job failure rate"
+          description: "Job {{ $labels.job }} in queue {{ $labels.queue }} failing at {{ $value | humanize }} per second."
+
+      # API down
+      - alert: ApiDown
+        expr: up{job="bys-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: engineering
+        annotations:
+          summary: "BYS API is down"
+          description: "The BYS API has been unreachable for more than 1 minute."
+
+      # PostgreSQL down
+      - alert: PostgresDown
+        expr: up{job="postgres"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          team: engineering
+        annotations:
+          summary: "PostgreSQL is down"
+          description: "PostgreSQL has been unreachable for more than 1 minute."

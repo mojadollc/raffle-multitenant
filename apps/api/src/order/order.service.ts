@@ -9,8 +9,11 @@ import { NotificationService } from '../notification/notification.service';
 import { EmailService } from '../common/email.service';
 import { PAYMENT_PROVIDER, type PaymentProvider } from '../payment/payment-provider.interface';
 import { FraudService } from '../admin/fraud.service';
+import { PlatformFeeService } from '../platform-fee/platform-fee.service';
+import { LedgerService } from '../ledger/ledger.service';
 import { CreateOrderDto, RefundOrderDto } from './order.dto';
 import { ConfigService } from '@nestjs/config';
+import { gatewayRefundFraction, type ExemptTicketType } from '../ledger/accounts';
 
 const IDEMPOTENCY_TTL = 86400;
 
@@ -33,6 +36,8 @@ export class OrderService {
     private email: EmailService,
     private fraud: FraudService,
     private config: ConfigService,
+    private platformFee: PlatformFeeService,
+    private ledger: LedgerService,
     @Inject(PAYMENT_PROVIDER) private payment: PaymentProvider,
   ) {
     const provider = this.config.get<string>('PAYMENT_PROVIDER', 'mock');
@@ -208,7 +213,19 @@ export class OrderService {
 
     for (const id of ids) {
       const order = await this.prisma.order.findUnique({ where: { id } });
-      if (!order) { this.logger.warn(`Webhook for unknown orderId=${id}`); continue; }
+
+      // Out-of-order webhook: order not yet in DB — store for retry
+      if (!order) {
+        this.logger.warn(`Webhook for unknown orderId=${id} — storing for retry`);
+        // Store in Redis with 1h TTL for retry by reconciliation cron
+        await this.redis.client.set(
+          `webhook:pending:${id}`,
+          JSON.stringify({ orderId: id, status, providerRef, amountCents, receivedAt: new Date().toISOString() }),
+          'EX', 3600,
+        );
+        continue;
+      }
+
       if (order.status === 'PAID' || order.status === 'REFUNDED') continue;
       if (status === 'SUCCEEDED') {
         await this.handlePaymentSuccess(id, providerRef, amountCents, null);
@@ -264,21 +281,51 @@ export class OrderService {
     const successfulAttempt = order.paymentAttempts[0];
     if (!successfulAttempt?.providerRef) throw new BadRequestException('No successful payment attempt found');
 
+    // Determine refund amount — partial if dto.amountCents provided and less than full
+    const refundAmountCents = dto.amountCents && dto.amountCents < order.amountCents
+      ? dto.amountCents
+      : order.amountCents;
+    const isPartial = refundAmountCents < order.amountCents;
     const reason = dto.reason ?? 'Customer requested refund';
-    const refundResult = await this.payment.refund(successfulAttempt.providerRef, order.amountCents, reason);
+
+    const refundResult = await this.payment.refund(
+      successfulAttempt.providerRef,
+      refundAmountCents,
+      reason,
+    );
+
+    // Recalculate original fees for reversal computation
+    const ticketType = (order.ticketType as ExemptTicketType | undefined);
+    const originalFees = await this.platformFee.calculate(
+      order.amountCents,
+      order.feeCents ?? 0,
+      order.organizationId,
+      ticketType,
+    );
+
+    const provider = this.config.get<string>('PAYMENT_PROVIDER', 'mock');
+    const reversal = this.platformFee.calculateRefundReversal(
+      refundAmountCents,
+      originalFees,
+      provider,
+    );
 
     const refund = await this.prisma.$transaction(async (tx) => {
       const r = await tx.refund.create({
         data: {
           orderId: order.id,
-          amountCents: order.amountCents,
+          amountCents: refundAmountCents,
+          refundType: isPartial ? 'PARTIAL' : 'FULL',
           reason,
           status: refundResult.status,
           providerRef: refundResult.providerRef,
           processedAt: refundResult.status === 'SUCCEEDED' ? new Date() : null,
+          originalFeeCents: originalFees.platformFeeCents,
+          feeReversalCents: reversal.platformReversalCents,
+          gatewayReversalCents: reversal.gatewayReversalCents,
         },
       });
-      if (refundResult.status === 'SUCCEEDED') {
+      if (refundResult.status === 'SUCCEEDED' && !isPartial) {
         await tx.order.update({ where: { id: order.id }, data: { status: 'REFUNDED' } });
         await tx.slotReservation.updateMany({
           where: { raffleId: order.raffleId, slotNumber: order.slotNumber },
@@ -289,11 +336,24 @@ export class OrderService {
     });
 
     if (refundResult.status === 'SUCCEEDED') {
-      await this.redis.releaseSlot(order.raffleId, order.slotNumber, userId);
-      await this.redis.publishGridUpdate(order.raffleId, { event: 'RELEASED', slotNumber: order.slotNumber });
+      const gwFraction = gatewayRefundFraction(provider, refundAmountCents, order.amountCents);
+      if (isPartial) {
+        await this.ledger.recordPartialRefund(
+          order.id, order.organizationId, refundAmountCents,
+          originalFees, refundResult.providerRef, gwFraction,
+        );
+      } else {
+        await this.ledger.recordRefund(
+          order.id, order.organizationId, originalFees,
+          refundResult.providerRef, gwFraction,
+        );
+        await this.redis.releaseSlot(order.raffleId, order.slotNumber, userId);
+        await this.redis.publishGridUpdate(order.raffleId, { event: 'RELEASED', slotNumber: order.slotNumber });
+      }
       await this.notifications.createForUser(
-        userId, 'SYSTEM', 'Refund Processed',
-        `Your refund of ₱${(order.amountCents / 100).toLocaleString('en-PH')} has been processed.`,
+        userId, 'SYSTEM',
+        isPartial ? 'Partial Refund Processed' : 'Refund Processed',
+        `Your refund of ₱${(refundAmountCents / 100).toLocaleString('en-PH')} has been processed.`,
       );
     }
 
@@ -328,15 +388,31 @@ export class OrderService {
   private async handlePaymentSuccess(orderId: string, providerRef: string, amountCents: number, rawWebhook: object | null) {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },
-      select: { userId: true, raffleId: true, slotNumber: true, amountCents: true, feeCents: true, status: true },
+      select: { userId: true, raffleId: true, slotNumber: true, amountCents: true, feeCents: true, status: true, organizationId: true, ticketType: true },
     });
     if (!order) return;
     if (order.status === 'PAID') return; // idempotent
 
+    // Calculate platform fee and organizer net
+    // ticketType drives zero-fee exemption (FREE_PROMO / ADMIN_TEST)
+    const ticketType = (order.ticketType as ExemptTicketType | undefined);
+    const fees = await this.platformFee.calculate(
+      order.amountCents,
+      order.feeCents ?? 0,
+      order.organizationId,
+      ticketType,
+    );
+
     await this.prisma.$transaction(async (tx) => {
       await tx.order.update({
         where: { id: orderId },
-        data: { status: 'PAID', providerOrderId: providerRef, paidAt: new Date() },
+        data: {
+          status: 'PAID',
+          providerOrderId: providerRef,
+          paidAt: new Date(),
+          platformFeeCents: fees.platformFeeCents,
+          organizerNetCents: fees.organizerNetCents,
+        },
       });
       await tx.paymentAttempt.updateMany({
         where: { orderId, status: 'PENDING' },
@@ -347,8 +423,6 @@ export class OrderService {
         data: { state: 'CONFIRMED', confirmedAt: new Date() },
       });
 
-      // Create the Ticket record — this is what the draw pool queries
-      // Use slotNumber as ticketNumber so the number the user chose matches their ticket
       const existingTicket = await tx.ticket.findUnique({
         where: { raffleId_ticketNumber: { raffleId: order.raffleId, ticketNumber: order.slotNumber } },
       });
@@ -362,13 +436,15 @@ export class OrderService {
             purchasedAt: new Date(),
           },
         });
-        // Increment soldTickets counter
         await tx.raffle.update({
           where: { id: order.raffleId },
           data: { soldTickets: { increment: 1 } },
         });
       }
     });
+
+    // Write ledger entries (non-blocking — failure logged, not thrown)
+    await this.ledger.recordPayment(orderId, order.organizationId, fees, providerRef);
 
     await this.redis.extendSlot(order.raffleId, order.slotNumber, order.userId, 86400);
     await this.redis.publishGridUpdate(order.raffleId, { event: 'CONFIRMED', slotNumber: order.slotNumber });

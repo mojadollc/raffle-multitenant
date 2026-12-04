@@ -1,9 +1,13 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowLeft, Shield, Trophy, Users, Medal, Hash, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Shield, Trophy, Users, Medal, Hash, ShieldCheck, FileText, Building2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { Raffle } from '@bys/types';
+
+type RaffleWithOrg = Raffle & {
+  organization?: { id: string; name: string; slug: string; logoUrl: string | null; verificationStatus: string } | null;
+};
 import type { ApiVehicle } from '@/lib/types/api';
 import { Badge } from '@/components/ui/Badge';
 import { ProgressBar } from '@/components/ui/ProgressBar';
@@ -19,8 +23,8 @@ function formatPrice(amount: number | string) {
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Raffle Details' };
 
-async function getRaffle(id: string): Promise<Raffle | null> {
-  try { return await api.get<Raffle>(`/raffles/${id}`); }
+async function getRaffle(id: string): Promise<RaffleWithOrg | null> {
+  try { return await api.get<RaffleWithOrg>(`/raffles/${id}`); }
   catch { return null; }
 }
 
@@ -162,15 +166,33 @@ export default async function RaffleDetailPage({ params }: { params: { id: strin
               {/* Trust row */}
               <div className="grid grid-cols-3 gap-4">
                 {[
-                  { icon: Shield, label: 'Licensed Draw' },
-                  { icon: Trophy, label: 'Certified Fair' },
-                  { icon: Users,  label: 'Live Streamed' },
-                ].map(({ icon: Icon, label }) => (
-                  <div key={label} className="bg-dark-800 border border-dark-500 rounded-xl p-4 text-center">
+                  { icon: Shield,    label: 'Licensed Draw',    href: `/raffles/${raffle.id}/rules` },
+                  { icon: Trophy,    label: 'Certified Fair',   href: `/raffles/${raffle.id}/draw` },
+                  { icon: Users,     label: 'Live Streamed',    href: `/raffles/${raffle.id}/winners` },
+                ].map(({ icon: Icon, label, href }) => (
+                  <Link key={label} href={href} className="bg-dark-800 border border-dark-500 hover:border-brand-500/30 rounded-xl p-4 text-center transition-colors">
                     <Icon className="w-5 h-5 text-brand-500 mx-auto mb-2" />
                     <p className="text-dark-100 text-xs">{label}</p>
-                  </div>
+                  </Link>
                 ))}
+              </div>
+
+              {/* Quick links */}
+              <div className="flex flex-wrap gap-3 text-xs">
+                <Link href={`/raffles/${raffle.id}/rules`} className="inline-flex items-center gap-1.5 text-dark-300 hover:text-white transition-colors">
+                  <FileText className="w-3.5 h-3.5" /> Rules & Eligibility
+                </Link>
+                <Link href={`/raffles/${raffle.id}/draw`} className="inline-flex items-center gap-1.5 text-dark-300 hover:text-white transition-colors">
+                  <Hash className="w-3.5 h-3.5" /> Verify Draw
+                </Link>
+                <Link href={`/raffles/${raffle.id}/winners`} className="inline-flex items-center gap-1.5 text-dark-300 hover:text-white transition-colors">
+                  <Trophy className="w-3.5 h-3.5" /> Winners
+                </Link>
+                {raffle.organization && (
+                  <Link href={`/organizers/${raffle.organization.slug}`} className="inline-flex items-center gap-1.5 text-dark-300 hover:text-white transition-colors">
+                    <Building2 className="w-3.5 h-3.5" /> {raffle.organization.name}
+                  </Link>
+                )}
               </div>
             </div>
 
